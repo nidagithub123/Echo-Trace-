@@ -1,1008 +1,3 @@
-# import io
-# import re
-# import html
-# import hashlib
-# from collections import defaultdict
-
-# import streamlit as st
-# from faster_whisper import WhisperModel
-# from faster_whisper.audio import decode_audio
-
-
-# st.set_page_config(
-#     page_title="EchoTrace",
-#     page_icon="🎙️",
-#     layout="wide",
-# )
-
-# MAX_DURATION = 600
-# SAMPLE_RATE = 16000
-
-
-# # ---------- DESIGN ----------
-
-# st.html("""
-# <style>
-# .stApp {
-#     background: #F2ECFA !important;
-#     color: #171B46;
-# }
-
-# .block-container {
-#     max-width: 1400px;
-#     padding-top: 2.5rem;
-# }
-
-# [data-testid="stHeader"] {
-#     background: transparent;
-# }
-
-# h1, h2, h3 {
-#     color: #171B46 !important;
-# }
-
-# .st-key-input_panel,
-# .st-key-results_panel {
-#     background: #FCFAFF !important;
-#     border: 1px solid #B79ADB !important;
-#     border-radius: 22px !important;
-#     box-shadow: 0 10px 28px rgba(75, 45, 120, 0.12) !important;
-#     padding: 10px;
-#     padding-bottom: 24px !important;
-# }
-
-# [class*="st-key-repeat_card_"] {
-#     background: linear-gradient(135deg, #F5F0FF, #FAF7FF);
-#     border: 1px solid #EAE0FF !important;
-#     border-radius: 18px !important;
-#     padding: 8px;
-#     box-shadow: 0 6px 18px rgba(93, 54, 170, 0.10);
-# }
-
-# button[kind="primary"] {
-#     background: linear-gradient(110deg, #7945F8, #6030DF);
-#     color: white;
-#     border: none;
-#     border-radius: 12px;
-#     min-height: 48px;
-#     transition: transform 0.2s, box-shadow 0.2s;
-# }
-
-# button[kind="primary"]:hover {
-#     background: #6030DF;
-#     color: white;
-#     transform: translateY(-2px);
-#     box-shadow: 0 6px 18px rgba(112, 57, 238, 0.22);
-# }
-
-# button[kind="primary"]:not(:disabled),
-# button[kind="primary"]:not(:disabled) p {
-#     color: #FFFFFF !important;
-#     font-weight: 700;
-# }
-
-# button[kind="primary"]:disabled {
-#     background: #E9E1F5 !important;
-#     color: #80718F !important;
-#     box-shadow: none;
-#     transform: none;
-# }
-
-# button[kind="primary"]:disabled p {
-#     color: #80718F !important;
-# }
-
-# button[kind="secondary"] {
-#     background: #F2ECFF;
-#     color: #513484;
-#     border: 1px solid #E6DBFF;
-#     border-radius: 12px;
-#     min-height: 48px;
-# }
-
-# [data-testid="stFileUploaderDropzone"] {
-#     display: flex;
-#     flex-direction: column;
-#     align-items: center;
-#     justify-content: center;
-#     gap: 16px;
-#     min-height: 220px;
-#     padding: 24px;
-#     text-align: center;
-#     background: #F2ECFA !important;
-#     border: 2px dashed #CDB8FF;
-#     border-radius: 16px;
-# }
-
-# [data-testid="stFileUploaderDropzone"]::before {
-#     content: "⇧";
-#     display: flex;
-#     align-items: center;
-#     justify-content: center;
-#     width: 60px;
-#     height: 60px;
-#     border-radius: 18px;
-#     background: #EEE5FF;
-#     color: #8954EF;
-#     font-size: 42px;
-#     font-weight: 700;
-# }
-
-# [data-testid="stFileUploaderDropzone"] > div {
-#     text-align: center;
-#     justify-content: center;
-# }
-
-# [data-testid="stExpander"] {
-#     border: 1px solid #EAE4F5;
-#     border-radius: 16px;
-#     box-shadow: 0 6px 18px rgba(93, 54, 170, 0.10);
-# }
-
-# [data-testid="stExpander"],
-# [data-testid="stExpander"] details,
-# [data-testid="stExpander"] summary,
-# [data-testid="stExpanderDetails"],
-# .transcript-row {
-#     background: #F8F5FF !important;
-# }
-
-# .hero {
-#     display: flex;
-#     justify-content: space-between;
-#     align-items: center;
-#     gap: 24px;
-#     margin-bottom: 30px;
-# }
-
-# .hero > div:first-child {
-#     flex: 1;
-#     min-width: 0;
-# }
-
-# .hero-title {
-#     display: flex;
-#     align-items: center;
-#     gap: 16px;
-# }
-
-# .hero h1 {
-#     margin: 0;
-#     padding: 0;
-#     font-size: clamp(36px, 4vw, 56px);
-#     font-weight: 800;
-#     letter-spacing: -1.5px;
-#     white-space: nowrap;
-# }
-
-# .subtitle {
-#     color: #777394;
-#     font-size: 18px;
-#     margin-top: 8px;
-# }
-
-# .logo {
-#     display: flex;
-#     align-items: center;
-#     gap: 5px;
-#     flex-shrink: 0;
-# }
-
-# .logo span {
-#     width: 7px;
-#     background: #7545F5;
-#     border-radius: 10px;
-#     transform-origin: center;
-#     animation: logoPulse 1.4s ease-in-out infinite;
-# }
-
-# .logo span:nth-child(1) { animation-delay: -0.2s; }
-# .logo span:nth-child(2) { animation-delay: -0.4s; }
-# .logo span:nth-child(3) { animation-delay: -0.6s; }
-# .logo span:nth-child(4) { animation-delay: -0.8s; }
-# .logo span:nth-child(5) { animation-delay: -1.0s; }
-
-# .audio-animation {
-#     width: 350px;
-#     max-width: 35%;
-#     height: 100px;
-#     position: relative;
-#     overflow: hidden;
-#     flex-shrink: 0;
-# }
-
-# .sound-bars {
-#     position: absolute;
-#     inset: 0;
-#     display: flex;
-#     justify-content: center;
-#     align-items: center;
-#     gap: 7px;
-# }
-
-# .sound-bars span {
-#     width: 8px;
-#     height: var(--height);
-#     background: linear-gradient(
-#         to bottom,
-#         var(--color, #8B5CF6),
-#         var(--bottom-color, #6D28D9)
-#     );
-#     border-radius: 8px;
-#     transform-origin: center;
-#     animation: soundpulse 1.8s ease-in-out infinite;
-#     animation-delay: var(--delay);
-#     box-shadow: 0 3px 8px rgba(139, 92, 246, 0.12);
-# }
-
-# @keyframes logoPulse {
-#     0%, 100% { transform: scaleY(0.55); }
-#     50% { transform: scaleY(1); }
-# }
-
-# @keyframes soundpulse {
-#     0%, 100% {
-#         transform: scaleY(0.45);
-#         opacity: 0.85;
-#     }
-#     50% {
-#         transform: scaleY(1);
-#         opacity: 1;
-#     }
-# }
-
-# .badge {
-#     background: #FFE6E7;
-#     color: #BC3546;
-#     padding: 8px 14px;
-#     border-radius: 12px;
-#     display: inline-block;
-#     margin-bottom: 16px;
-#     font-weight: 600;
-# }
-
-# .repeat-heading {
-#     display: inline-block;
-#     color: #FFFFFF;
-#     background: #8B5CF6;
-#     padding: 6px 12px;
-#     border-radius: 12px;
-#     margin-bottom: 12px;
-#     font-size: 13px;
-#     font-weight: 600;
-# }
-
-# .repeat-text {
-#     font-size: 23px;
-#     font-weight: 700;
-#     color: #171B46;
-#     margin-bottom: 18px;
-#     overflow-wrap: anywhere;
-# }
-
-# .take-label {
-#     background: #EDE4FF;
-#     color: #6637CE;
-#     padding: 7px 11px;
-#     border-radius: 12px;
-#     display: inline-block;
-#     margin-bottom: 8px;
-#     font-size: 13px;
-#     font-weight: 600;
-# }
-
-# .transcript-row {
-#     display: flex;
-#     align-items: flex-start;
-#     gap: 14px;
-#     padding: 14px;
-#     margin-bottom: 8px;
-#     border: 1px solid #EEE8F8;
-#     border-radius: 12px;
-#     box-shadow: 0 3px 10px rgba(93, 54, 170, 0.07);
-# }
-
-# .transcript-row.repeated {
-#     background: #F0E8FF !important;
-#     border-color: #E6D8FF;
-# }
-
-# .transcript-time {
-#     color: #7751BC;
-#     font-size: 13px;
-#     min-width: 115px;
-#     padding-top: 3px;
-# }
-
-# .transcript-text {
-#     flex: 1;
-#     color: #242044;
-#     overflow-wrap: anywhere;
-# }
-
-# .repeat-tag {
-#     color: #7040D7;
-#     font-size: 12px;
-#     white-space: nowrap;
-#     background: #E6D8FF;
-#     padding: 4px 8px;
-#     border-radius: 8px;
-# }
-
-# .note {
-#     background: #F6F1FF;
-#     color: #716287;
-#     padding: 14px;
-#     border-radius: 12px;
-#     margin-top: 12px;
-#     margin-bottom: 0;
-#     font-size: 14px;
-# }
-
-# .tip {
-#     background: #FFF0EF;
-#     color: #8A5555;
-#     padding: 15px;
-#     border-radius: 12px;
-#     margin-top: 12px;
-#     margin-bottom: 0;
-#     font-size: 14px;
-# }
-
-# .empty-state {
-#     text-align: center;
-#     padding: 65px 20px;
-#     border-radius: 16px;
-#     background: #F2ECFA;
-#     color: #827891;
-# }
-
-# .empty-state strong {
-#     display: block;
-#     font-size: 22px;
-#     color: #4B3C66;
-#     margin-bottom: 12px;
-# }
-
-# .empty-icon {
-#     font-size: 36px;
-#     margin-bottom: 14px;
-# }
-
-# @media (max-width: 700px) {
-#     .audio-animation { display: none; }
-#     .transcript-row { flex-wrap: wrap; }
-#     .repeat-tag { white-space: normal; }
-# }
-
-# @media (prefers-reduced-motion: reduce) {
-#     .logo span,
-#     .sound-bars span {
-#         animation: none;
-#     }
-
-#     button[kind="primary"] {
-#         transition: none;
-#         transform: none;
-#     }
-# }
-# </style>
-# """)
-
-
-# # ---------- FUNCTIONS ----------
-
-# @st.cache_resource
-# def load_model():
-#     return WhisperModel(
-#         "base.en",
-#         device="cpu",
-#         compute_type="int8",
-#     )
-
-
-# def timestamp(seconds):
-#     total_tenths = max(0, round(float(seconds) * 10))
-#     minutes, remaining = divmod(total_tenths, 600)
-#     return f"{minutes:02d}:{remaining / 10:04.1f}"
-
-
-# def split_sentences(segments):
-#     """Split the transcript for display only."""
-#     sentences = []
-#     current_words = []
-
-#     def save_sentence():
-#         if current_words:
-#             sentences.append({
-#                 "text": "".join(
-#                     word["text"] for word in current_words
-#                 ).strip(),
-#                 "start": current_words[0]["start"],
-#                 "end": current_words[-1]["end"],
-#             })
-#             current_words.clear()
-
-#     for segment in segments:
-#         for word in segment.get("words", []):
-#             if current_words:
-#                 gap = word["start"] - current_words[-1]["end"]
-
-#                 if gap > 1.2:
-#                     save_sentence()
-
-#             current_words.append(word)
-
-#             if re.search(r'[.!?]["\']?$', word["text"].strip()):
-#                 save_sentence()
-
-#     save_sentence()
-#     return sentences
-
-
-# @st.cache_data(show_spinner=False)
-# def find_repeats(segments):
-#     """
-#     Search the full word sequence, independently of sentence boundaries.
-#     Find exact repeated wording and consecutive single-word repeats.
-#     """
-#     words = []
-
-#     for segment in segments:
-#         for word in segment.get("words", []):
-#             normalized_tokens = re.findall(
-#                 r"\w+(?:['’]\w+)*",
-#                 word["text"].lower(),
-#             )
-
-#             for token in normalized_tokens:
-#                 words.append({
-#                     "token": token.replace("’", "'"),
-#                     "text": word["text"].strip(),
-#                     "start": word["start"],
-#                     "end": word["end"],
-#                 })
-
-#     tokens = [word["token"] for word in words]
-#     positions = defaultdict(list)
-
-#     for index, token in enumerate(tokens):
-#         positions[token].append(index)
-
-#     patterns = set()
-
-#     # Discover repeated sequences with at least two words.
-#     for indices in positions.values():
-#         for offset, first in enumerate(indices):
-#             for second in indices[offset + 1:]:
-#                 if (
-#                     first > 0
-#                     and second > 0
-#                     and tokens[first - 1] == tokens[second - 1]
-#                 ):
-#                     continue
-
-#                 length = 0
-
-#                 while (
-#                     second + length < len(tokens)
-#                     and first + length < second
-#                     and tokens[first + length]
-#                     == tokens[second + length]
-#                 ):
-#                     length += 1
-
-#                 if length >= 2:
-#                     patterns.add(
-#                         tuple(tokens[first:first + length])
-#                     )
-
-#     groups = []
-#     covered = []
-
-#     # Prefer long phrases over smaller phrases within them.
-#     ordered_patterns = sorted(
-#         patterns,
-#         key=lambda pattern: (-len(pattern), pattern),
-#     )
-
-#     for pattern in ordered_patterns:
-#         size = len(pattern)
-#         occurrences = []
-#         next_free = 0
-
-#         for start in positions[pattern[0]]:
-#             end = start + size
-
-#             if (
-#                 start >= next_free
-#                 and tuple(tokens[start:end]) == pattern
-#             ):
-#                 occurrences.append((start, end))
-#                 next_free = end
-
-#         if len(occurrences) < 2:
-#             continue
-
-#         already_covered = all(
-#             any(
-#                 old_start <= start and end <= old_end
-#                 for old_start, old_end in covered
-#             )
-#             for start, end in occurrences
-#         )
-
-#         if already_covered:
-#             continue
-
-#         group = []
-
-#         for start, end in occurrences:
-#             group.append({
-#                 "text": " ".join(
-#                     word["text"] for word in words[start:end]
-#                 ),
-#                 "start": words[start]["start"],
-#                 "end": words[end - 1]["end"],
-#             })
-
-#         groups.append(group)
-#         covered.extend(occurrences)
-
-#     # Single words are flagged only when consecutive.
-#     # This avoids flagging every ordinary use of "the" or "I".
-#     index = 0
-
-#     while index < len(tokens):
-#         end = index + 1
-
-#         while (
-#             end < len(tokens)
-#             and tokens[end] == tokens[index]
-#             and words[end]["start"] - words[end - 1]["end"] <= 2.0
-#         ):
-#             end += 1
-
-#         if end - index >= 2:
-#             already_covered = all(
-#                 any(
-#                     start <= word_index < stop
-#                     for start, stop in covered
-#                 )
-#                 for word_index in range(index, end)
-#             )
-
-#             if not already_covered:
-#                 groups.append([
-#                     {
-#                         "text": words[word_index]["text"],
-#                         "start": words[word_index]["start"],
-#                         "end": words[word_index]["end"],
-#                     }
-#                     for word_index in range(index, end)
-#                 ])
-
-#         index = end
-
-#     return sorted(
-#         groups,
-#         key=lambda group: group[0]["start"],
-#     )
-
-
-# def set_source(source):
-#     st.session_state["source"] = source
-
-
-# # ---------- HEADER ----------
-
-# bar_heights = [
-#     18, 28, 45, 60, 35, 75, 48, 28, 55, 80,
-#     40, 62, 30, 72, 48, 26, 56, 38, 68, 24,
-# ]
-
-# bar_colors = [
-#     "#7945F8", "#8248F5", "#8B4BF1", "#974EEE",
-#     "#A451EA", "#B454E5", "#C357DF", "#D25AD8",
-#     "#DF5DD0", "#EA60C5", "#F163B8", "#F566AC",
-#     "#F7699F", "#F96C92", "#FA7087", "#FB757D",
-#     "#FC7A73", "#FD806A", "#FE8762", "#FF8F5A",
-# ]
-
-# bars = "".join(
-#     f'<span style="'
-#     f'--height:{height}px;'
-#     f'--delay:-{index * 0.13:.2f}s;'
-#     f'--color:{bar_colors[index]};'
-#     f'--bottom-color:{bar_colors[max(0, index - 2)]};'
-#     f'"></span>'
-#     for index, height in enumerate(bar_heights)
-# )
-
-# st.html(f"""
-# <div class="hero">
-#     <div>
-#         <div class="hero-title">
-#             <div class="logo" aria-hidden="true">
-#                 <span style="height:20px"></span>
-#                 <span style="height:38px"></span>
-#                 <span style="height:55px"></span>
-#                 <span style="height:32px"></span>
-#                 <span style="height:16px"></span>
-#             </div>
-#             <h1>EchoTrace</h1>
-#         </div>
-#         <div class="subtitle">
-#             Find repeated words and phrases in your recordings.
-#         </div>
-#     </div>
-
-#     <div class="audio-animation" aria-hidden="true">
-#         <div class="sound-bars">{bars}</div>
-#     </div>
-# </div>
-# """)
-
-
-# # ---------- INPUT PANEL ----------
-
-# st.session_state.setdefault("source", "Upload audio")
-
-# left, right = st.columns([0.9, 1.3], gap="large")
-# results = None
-
-# with left:
-#     with st.container(border=True, key="input_panel"):
-#         st.subheader("Add your audio")
-
-#         upload_column, record_column = st.columns(2)
-#         source = st.session_state["source"]
-
-#         with upload_column:
-#             st.button(
-#                 "↥ Upload audio",
-#                 key="choose_upload",
-#                 type=(
-#                     "primary"
-#                     if source == "Upload audio"
-#                     else "secondary"
-#                 ),
-#                 use_container_width=True,
-#                 on_click=set_source,
-#                 args=("Upload audio",),
-#             )
-
-#         with record_column:
-#             st.button(
-#                 "🎙 Record voice",
-#                 key="choose_record",
-#                 type=(
-#                     "primary"
-#                     if source == "Record voice"
-#                     else "secondary"
-#                 ),
-#                 use_container_width=True,
-#                 on_click=set_source,
-#                 args=("Record voice",),
-#             )
-
-#         if source == "Upload audio":
-#             audio = st.file_uploader(
-#                 "Drop your audio here",
-#                 type=["wav", "mp3", "m4a", "ogg", "opus"],
-#                 key="uploaded_audio",
-#             )
-#         else:
-#             audio = st.audio_input(
-#                 "Record your voice",
-#                 key="recorded_audio",
-#             )
-
-#         st.caption("English · One speaker · Up to 10 minutes")
-
-#         if audio is not None:
-#             audio_bytes = audio.getvalue()
-#             audio_id = hashlib.sha256(audio_bytes).hexdigest()
-
-#             if st.session_state.get("audio_id") != audio_id:
-#                 st.session_state["audio_id"] = audio_id
-#                 st.session_state.pop("transcript", None)
-#                 st.session_state.pop("waveform", None)
-#                 st.session_state.pop("duration", None)
-
-#             # Microphone recordings already have a player.
-#             if source == "Upload audio":
-#                 st.audio(audio)
-
-#             if st.button(
-#                 "✦ Analyze audio",
-#                 type="primary",
-#                 use_container_width=True,
-#             ):
-#                 st.session_state.pop("transcript", None)
-#                 st.session_state.pop("waveform", None)
-#                 st.session_state.pop("duration", None)
-
-#                 try:
-#                     with st.spinner("Reading your audio..."):
-#                         waveform = decode_audio(
-#                             io.BytesIO(audio_bytes),
-#                             sampling_rate=SAMPLE_RATE,
-#                         )
-
-#                     duration = len(waveform) / SAMPLE_RATE
-
-#                     if duration > MAX_DURATION:
-#                         st.warning(
-#                             "Please use a recording up to 10 minutes."
-#                         )
-
-#                     elif len(waveform) == 0:
-#                         st.warning("This audio file is empty.")
-
-#                     else:
-#                         with st.spinner(
-#                             "Preparing Whisper. "
-#                             "First run downloads the model..."
-#                         ):
-#                             model = load_model()
-
-#                         progress = st.progress(
-#                             0,
-#                             text="Transcribing your recording...",
-#                         )
-
-#                         try:
-#                             segments, _ = model.transcribe(
-#                                 waveform,
-#                                 language="en",
-#                                 word_timestamps=True,
-#                                 condition_on_previous_text=False,
-#                             )
-
-#                             transcript = []
-
-#                             for segment in segments:
-#                                 transcript.append({
-#                                     "start": segment.start,
-#                                     "end": segment.end,
-#                                     "text": segment.text.strip(),
-#                                     "words": [
-#                                         {
-#                                             "start": word.start,
-#                                             "end": word.end,
-#                                             "text": word.word,
-#                                         }
-#                                         for word in (segment.words or [])
-#                                     ],
-#                                 })
-
-#                                 fraction = min(
-#                                     0.99,
-#                                     segment.end / max(duration, 0.01),
-#                                 )
-
-#                                 progress.progress(
-#                                     fraction,
-#                                     text=(
-#                                         "Transcribing: "
-#                                         f"{timestamp(segment.end)} / "
-#                                         f"{timestamp(duration)}"
-#                                     ),
-#                                 )
-
-#                             progress.progress(
-#                                 1.0,
-#                                 text="Transcription complete.",
-#                             )
-
-#                         finally:
-#                             progress.empty()
-
-#                         st.session_state["transcript"] = transcript
-#                         st.session_state["waveform"] = waveform
-#                         st.session_state["duration"] = duration
-
-#                 except Exception as error:
-#                     st.error(f"Could not analyze the audio: {error}")
-
-#             results = st.session_state.get("transcript")
-
-#             if st.session_state.get("duration") is not None:
-#                 st.caption(
-#                     "Recording length: "
-#                     f'{timestamp(st.session_state["duration"])}'
-#                 )
-
-#         else:
-#             st.button(
-#                 "✦ Analyze audio",
-#                 type="primary",
-#                 disabled=True,
-#                 use_container_width=True,
-#             )
-
-#         st.html("""
-#         <div class="note">
-#             Record first. Analyze when you are ready.
-#             You can speak continuously without deliberate pauses.
-#         </div>
-#         """)
-
-
-# # ---------- RESULTS PANEL ----------
-
-# with right:
-#     with st.container(border=True, key="results_panel"):
-#         st.subheader("Review your recording")
-
-#         if results:
-#             sentences = split_sentences(results)
-
-#             with st.spinner("Finding repeated words and phrases..."):
-#                 repeats = find_repeats(results)
-
-#             waveform = st.session_state["waveform"]
-
-#             label = (
-#                 "1 possible repeat"
-#                 if len(repeats) == 1
-#                 else f"{len(repeats)} possible repeats"
-#             )
-
-#             st.html(
-#                 f'<div class="badge">↻ {label}</div>'
-#             )
-
-#             if not repeats:
-#                 st.info(
-#                     "No matching repeated wording found. "
-#                     "Changes in wording or transcription errors "
-#                     "may hide repeats."
-#                 )
-
-#             repeated_times = {
-#                 (occurrence["start"], occurrence["end"])
-#                 for group in repeats
-#                 for occurrence in group
-#             }
-
-#             for number, group in enumerate(repeats, start=1):
-#                 with st.container(
-#                     border=True,
-#                     key=f"repeat_card_{number}",
-#                 ):
-#                     text = html.escape(group[0]["text"])
-
-#                     st.html(
-#                         f'<div class="repeat-heading">'
-#                         f'Possible repeated wording · {number}</div>'
-#                         f'<div class="repeat-text">{text}</div>'
-#                     )
-
-#                     st.caption(
-#                         f"{len(group)} occurrences · "
-#                         "Listen to compare each attempt."
-#                     )
-
-#                     for row_start in range(0, len(group), 2):
-#                         row = group[row_start:row_start + 2]
-#                         columns = st.columns(len(row))
-
-#                         for offset, (column, occurrence) in enumerate(
-#                             zip(columns, row)
-#                         ):
-#                             take = row_start + offset + 1
-
-#                             with column:
-#                                 start = timestamp(occurrence["start"])
-#                                 end = timestamp(occurrence["end"])
-
-#                                 st.html(
-#                                     f'<div class="take-label">'
-#                                     f'Take {take} · {start}–{end}'
-#                                     f'</div>'
-#                                 )
-
-#                                 if occurrence["text"] != group[0]["text"]:
-#                                     st.write(occurrence["text"])
-
-#                                 clip_start = max(
-#                                     0,
-#                                     int(
-#                                         (occurrence["start"] - 0.15)
-#                                         * SAMPLE_RATE
-#                                     ),
-#                                 )
-
-#                                 clip_end = min(
-#                                     len(waveform),
-#                                     int(
-#                                         (occurrence["end"] + 0.15)
-#                                         * SAMPLE_RATE
-#                                     ),
-#                                 )
-
-#                                 clip = waveform[clip_start:clip_end]
-
-#                                 if len(clip) > 0:
-#                                     st.audio(
-#                                         clip,
-#                                         sample_rate=SAMPLE_RATE,
-#                                     )
-#                                 else:
-#                                     st.caption(
-#                                         "This occurrence has no usable "
-#                                         "audio duration in the transcript."
-#                                     )
-
-#             with st.expander("Full transcript", expanded=True):
-#                 display_rows = sentences or results
-
-#                 for sentence in display_rows:
-#                     start = timestamp(sentence["start"])
-#                     end = timestamp(sentence["end"])
-#                     text = html.escape(sentence["text"])
-
-#                     is_repeated = any(
-#                         sentence["start"] < repeat_end
-#                         and sentence["end"] > repeat_start
-#                         for repeat_start, repeat_end in repeated_times
-#                     )
-
-#                     row_class = (
-#                         "transcript-row repeated"
-#                         if is_repeated
-#                         else "transcript-row"
-#                     )
-
-#                     tag = (
-#                         '<span class="repeat-tag">'
-#                         'Contains repeat</span>'
-#                         if is_repeated
-#                         else ""
-#                     )
-
-#                     st.html(
-#                         f'<div class="{row_class}">'
-#                         f'<span class="transcript-time">'
-#                         f'{start}–{end}</span>'
-#                         f'<span class="transcript-text">{text}</span>'
-#                         f'{tag}</div>'
-#                     )
-
-#             st.caption(
-#                 "Matches use exact transcribed wording, ignoring "
-#                 "capitalization and punctuation. Single words are "
-#                 "flagged when consecutive. Timestamps are approximate; "
-#                 "clips include a little extra context."
-#             )
-
-#         elif results == []:
-#             st.info("No speech detected. Try a clearer recording.")
-
-#         else:
-#             st.html("""
-#             <div class="empty-state">
-#                 <div class="empty-icon">🎧</div>
-#                 <strong>Your results will appear here</strong>
-#                 Upload audio or record your voice,
-#                 then click Analyze audio.
-#             </div>
-#             """)
-
-#         st.html("""
-#         <div class="tip">
-#             💡 Listen to each attempt and decide which to keep.
-#             Intentional repetitions may also be highlighted.
-#             Your original audio remains unchanged.
-#         </div>
-#         """)
-
-
-
-
-
 import io
 import re
 import html
@@ -1164,7 +159,8 @@ if not st.session_state["echotrace_started"]:
         <h1 class="welcome-title">EchoTrace</h1>
 
         <div class="welcome-description">
-            Find repeated sentences in your recordings.
+            Find possible repeated words, phrases, and sentences.<br>
+            Upload or record audio, compare attempts, and choose what to remove.
         </div>
 
         <div class="welcome-steps">
@@ -1186,7 +182,8 @@ if not st.session_state["echotrace_started"]:
 
     st.html("""
     <div class="welcome-footer">
-        Your recording. Your choice of what to keep.
+        Start with an English recording of one speaker, up to 10 minutes.<br>
+        Nothing is removed automatically. Your original recording stays unchanged.
     </div>
     """)
 
@@ -1854,6 +851,100 @@ st.html(f"""
 """)
 
 
+# ---------- GUIDED WORKFLOW ----------
+
+
+def get_guidance(state, selected_count=0, removed_seconds=0.0):
+    """Describe the next action without changing audio or claiming playback."""
+    selection = (
+        f"{selected_count} section{'s' if selected_count != 1 else ''} selected · "
+        f"{removed_seconds:.1f} seconds will be removed."
+    )
+    states = {
+        "add": (1, "Start by adding your audio", "Choose Upload audio or Record voice in the input panel. Use an English recording of one speaker, up to 10 minutes."),
+        "ready": (1, "Audio ready to analyze", "Click Analyze audio in the input panel. Possible repeats will appear in Review your recording."),
+        "analyzing": (1, "Analyzing your recording", "Please wait while EchoTrace transcribes the speech and finds possible repeated wording."),
+        "review": (2, "Compare your possible repeats", "In Repeated attempts, play each take. Then open Edit & download and tick only the attempts you want to remove. Use Transcript for context."),
+        "no_repeats": (2, "No matching repeated wording found", "Open Transcript to read or download the text, or analyze a different recording. No repeats are selected for removal. Detection may miss rephrased attempts or transcription errors."),
+        "selected": (3, selection, "Check the cut times in Edit & download, then click Create edited preview. Untick any section you want to keep."),
+        "invalid": (3, "Check your selected cut times", "In Edit & download, each Remove until time must be later than its Remove from time. Fix the highlighted cut before creating or downloading a preview."),
+        "all_removed": (3, "Keep some audio in the recording", "Your selections remove the whole recording. Untick a section or shorten a cut in Edit & download before creating a preview."),
+        "preview": (4, "Your edited preview is ready", "In Edit & download, listen to the Edited preview. If it sounds right, click Download edited audio. If you change a cut, create a new preview before downloading."),
+        "no_speech": (1, "No speech was detected", "Add a clearer recording with audible speech, then click Analyze audio again."),
+        "retry": (1, "Your audio could not be analyzed", "Check the message in the input panel. Use a supported, nonempty recording up to 10 minutes, then click Analyze audio again."),
+    }
+    step, title, message = states[state]
+    return {"step": step, "title": title, "message": message}
+
+
+def render_guidance(placeholder, state, selected_count=0, removed_seconds=0.0):
+    guidance = get_guidance(state, selected_count, removed_seconds)
+    steps = ("Add audio", "Review", "Edit", "Download")
+    pills = []
+    for number, label in enumerate(steps, start=1):
+        active = number == guidance["step"]
+        current = ' aria-current="step"' if active else ""
+        weight = "700" if active else "400"
+        colour = "#6030DF" if active else "#777394"
+        background = "#EDE4FF" if active else "transparent"
+        pills.append(
+            f'<li{current} style="list-style:none;padding:8px 12px;'
+            f'border-radius:12px;background:{background};color:{colour};'
+            f'font-weight:{weight};">{number}. {label}</li>'
+        )
+    placeholder.html(
+        '<div role="region" aria-label="Your EchoTrace progress" '
+        'style="margin:0 0 18px;">'
+        '<ol style="display:flex;flex-wrap:wrap;gap:6px;padding:0;'
+        'margin:0 0 10px;">' + "".join(pills) + '</ol>'
+        '<div role="status" aria-live="polite" class="note" '
+        'style="margin-top:0;">'
+        f'<strong style="color:#513484;">Step {guidance["step"]} of 4 · '
+        f'{html.escape(guidance["title"])}</strong><br>'
+        f'{html.escape(guidance["message"])}'
+        '</div></div>'
+    )
+
+
+# ---------- HOW TO USE ----------
+
+# Reserve the guide here; fill it after the current controls are processed.
+# This keeps the displayed step in sync with this run's actual selections.
+workflow_guide = st.empty()
+guide_state = "add"
+selected_count = 0
+removed_seconds = 0.0
+
+with st.expander("Need help? View the steps and an editing example"):
+    st.caption(
+        "The highlighted step above suggests what to do next. "
+        "You can still revisit any tab or change your selections."
+    )
+    st.markdown(
+        "**1. Add audio.** Choose **Upload audio** or **Record voice**, "
+        "then click **Analyze audio**. Analysis starts after recording stops.\n\n"
+        "**2. Review.** In **Repeated attempts**, play each take and compare "
+        "the highlighted wording. A take is one occurrence of a possible repeat. "
+        "Use **Transcript** to read the surrounding speech.\n\n"
+        "**3. Edit.** Open **Edit & download** and tick only the attempts "
+        "you want to remove. Leave the take you want to keep unticked. "
+        "Adjust the cut times if needed, then click **Create edited preview**.\n\n"
+        "**4. Download.** Listen to the edited preview. If it sounds right, "
+        "click **Download edited audio** to save the new WAV file. "
+        "After changing a selection or cut time, create a new preview."
+    )
+    st.markdown(
+        "**Example:** If Take 1 and Take 2 contain the same sentence and "
+        "you prefer Take 2, tick **Remove repeat 1, take 1** in "
+        "**Edit & download**. Leave Take 2 unticked. Create a preview, "
+        "listen, then download if you are happy with it."
+    )
+    st.caption(
+        "Possible repeats are suggestions, not confirmed mistakes. "
+        "Your original recording stays unchanged."
+    )
+
+
 # ---------- INPUT PANEL ----------
 
 st.session_state.setdefault("source", "Upload audio")
@@ -1864,6 +955,7 @@ results = None
 with left:
     with st.container(border=True, key="input_panel"):
         st.subheader("Add your audio")
+        st.caption("Step 1 of 4 · Add a recording, then analyze it.")
 
         upload_column, record_column = st.columns(2)
         source = st.session_state["source"]
@@ -1897,12 +989,20 @@ with left:
             )
 
         if source == "Upload audio":
+            st.caption(
+                "Choose a file using Browse files, or drag it into the box. "
+                "Supported formats: WAV, MP3, M4A, OGG, and OPUS."
+            )
             audio = st.file_uploader(
                 "Drop your audio here",
                 type=["wav", "mp3", "m4a", "ogg", "opus"],
                 key="uploaded_audio",
             )
         else:
+            st.caption(
+                "Click the microphone and allow access if asked. "
+                "Record your voice, click Stop, then click Analyze audio."
+            )
             audio = st.audio_input(
                 "Record your voice",
                 key="recorded_audio",
@@ -1911,6 +1011,7 @@ with left:
         st.caption("English · One speaker · Up to 10 minutes")
 
         if audio is not None:
+            guide_state = "ready"
             audio_bytes = audio.getvalue()
             audio_id = hashlib.sha256(audio_bytes).hexdigest()
 
@@ -1922,12 +1023,25 @@ with left:
             if source == "Upload audio":
                 st.audio(audio)
 
+            if st.session_state.get("transcript"):
+                st.caption(
+                    "Analysis is ready. Continue in Review your recording. "
+                    "You only need Analyze audio again to rerun the analysis."
+                )
+            else:
+                st.caption(
+                    "Audio added. Click Analyze audio to find possible repeats. "
+                    "You can listen to your recording before starting."
+                )
+
             if st.button(
                 "✦ Analyze audio",
                 type="primary",
                 use_container_width=True,
             ):
                 clear_analysis()
+                guide_state = "retry"
+                render_guidance(workflow_guide, "analyzing")
 
                 try:
                     with st.spinner("Reading your audio..."):
@@ -1951,8 +1065,8 @@ with left:
 
                     else:
                         with st.spinner(
-                            "Preparing Whisper. "
-                            "First run downloads the model..."
+                            "Preparing speech analysis. "
+                            "The first analysis may take a little longer..."
                         ):
                             model = load_model()
 
@@ -2026,8 +1140,9 @@ with left:
 
         st.html("""
         <div class="note">
-            Record first, then analyze.
+            Add your recording, then click <strong>Analyze audio</strong>.
             You can speak continuously without deliberate pauses.
+            Nothing is removed during analysis.
         </div>
         """)
 
@@ -2037,6 +1152,7 @@ with left:
 with right:
     with st.container(border=True, key="results_panel"):
         st.subheader("Review your recording")
+        st.caption("Steps 2–4 · Compare attempts, choose removals, and download.")
 
         if results:
             with st.spinner("Finding repeated wording..."):
@@ -2059,6 +1175,21 @@ with right:
             )
 
             st.html(f'<div class="badge">↻ {label}</div>')
+
+            guide_state = "review" if repeats else "no_repeats"
+
+            if repeats:
+                st.caption(
+                    "Start in Repeated attempts. Listen to the takes, then open "
+                    "Edit & download to select any unwanted sections. "
+                    "The count above is repeat groups, not mistakes or cuts."
+                )
+            else:
+                st.caption(
+                    "Analysis is complete. You can review and download the "
+                    "transcript in Transcript, or try a different recording. "
+                    "No detected repeats does not guarantee there are none."
+                )
 
             # Avoid duplicate removal controls for the same interval.
             occurrence_lookup = {}
@@ -2088,6 +1219,15 @@ with right:
             # ---------- REPEATED ATTEMPTS ----------
 
             with repeat_tab:
+                if repeats:
+                    st.markdown("**Step 2 — Listen and compare**")
+                    st.caption(
+                        "Each card groups matching wording. Take 1, Take 2, "
+                        "and so on are its occurrences in your recording. "
+                        "Press Play on each take and decide which to keep. "
+                        "Nothing on this tab deletes audio."
+                    )
+
                 if not repeats:
                     st.info(
                         "No matching repeated wording found. "
@@ -2133,16 +1273,20 @@ with right:
                             play_clip(waveform, start, end)
 
                 st.caption(
-                    "Playback clips include extra context. "
-                    "Open Edit & download to remove an attempt."
+                    "Clips include a little audio before and after the match. "
+                    "To remove an unwanted take, open Edit & download and "
+                    "tick its matching repeat number and take number."
                 )
 
             # ---------- TRANSCRIPT ----------
 
             with transcript_tab:
                 st.caption(
-                    "Highlighted words belong to possible repeats. "
-                    "Timestamps refer to the original recording."
+                    "Read the surrounding speech to understand each match. "
+                    "Highlighted words belong to possible repeats; they are "
+                    "not automatically removed. Timestamps refer to the "
+                    "original recording. Download transcript saves a text "
+                    "file, not an edited audio file."
                 )
 
                 for segment in results:
@@ -2188,19 +1332,24 @@ with right:
             invalid_cut = False
 
             with edit_tab:
+                st.markdown("**Step 3 — Choose what to remove**")
                 st.write(
-                    "Select the attempts to remove. "
-                    "Everything else will stay in the recording."
+                    "Tick only the attempts you do not want in your edited "
+                    "recording. Leave the take you want to keep unticked. "
+                    "Everything outside the selected cut times will stay."
                 )
 
                 st.caption(
-                    "Cut times are approximate. Adjust the boundaries "
-                    "and listen to the edited preview."
+                    "Ticking a box selects a cut; it does not change your "
+                    "original file. Untick a box to cancel that removal. "
+                    "Cut times are approximate, so listen before downloading."
                 )
 
                 if not occurrences:
                     st.info(
-                        "No repeated attempts are available to remove."
+                        "No repeated attempts are available to remove. "
+                        "There is no edited preview to create. You can still "
+                        "read or download the transcript in Transcript."
                     )
 
                 for index, occurrence in enumerate(occurrences):
@@ -2227,6 +1376,13 @@ with right:
                         st.write(occurrence["text"])
 
                         if selected:
+                            selected_count += 1
+                            st.caption(
+                                "Remove from is the start of the cut; Remove "
+                                "until is the end. Both use seconds in the "
+                                "original recording. Adjust them if a nearby "
+                                "word is being cut, then play the section below."
+                            )
                             start_column, end_column = st.columns(2)
 
                             with start_column:
@@ -2260,7 +1416,8 @@ with right:
                                 cuts.append((cut_start, cut_end))
 
                                 st.caption(
-                                    "This exact section will be removed:"
+                                    "Play this exact section to check what you "
+                                    "are selecting for removal:"
                                 )
 
                                 play_clip(
@@ -2322,6 +1479,17 @@ with right:
                     and remaining_samples > 0
                 )
 
+                removed_seconds = removed_samples / SAMPLE_RATE
+                if invalid_cut:
+                    guide_state = "invalid"
+                elif remaining_samples == 0:
+                    guide_state = "all_removed"
+                elif cut_intervals:
+                    guide_state = "selected"
+
+                # Fill after preview creation so the next action is never stale.
+                edit_next = st.empty()
+
                 if st.button(
                     "✂️ Create edited preview",
                     type="primary",
@@ -2348,7 +1516,15 @@ with right:
                     == preview_signature
                     and st.session_state.get("edited_wav")
                 ):
+                    guide_state = "preview"
+                    st.markdown("**Step 4 — Listen, then download**")
                     st.subheader("Edited preview")
+                    st.caption(
+                        "Play the preview and check the joins around removed "
+                        "sections. If it sounds right, click Download edited "
+                        "audio to save it. To adjust a cut, change its times "
+                        "above and create a new preview."
+                    )
 
                     st.audio(
                         st.session_state["edited_wav"],
@@ -2370,15 +1546,29 @@ with right:
                         "the original recording's timestamps."
                     )
 
-                elif cut_intervals and not invalid_cut:
-                    st.caption(
-                        "Click Create edited preview after "
-                        "changing your selections."
+                if guide_state in ("selected", "invalid", "all_removed", "preview"):
+                    edit_guidance = get_guidance(
+                        guide_state, selected_count, removed_seconds,
+                    )
+                    edit_next.caption(
+                        f'{edit_guidance["title"]} {edit_guidance["message"]}'
+                    )
+                elif occurrences:
+                    edit_next.caption(
+                        "Next: tick an unwanted attempt above to enable "
+                        "Create edited preview. Leave all boxes unticked "
+                        "if you want to keep every attempt."
                     )
 
             # ---------- WAVEFORM ----------
 
             st.subheader("Recording overview")
+            st.caption(
+                "This waveform shows the original audio over time. Purple "
+                "areas mark possible repeats; orange areas mark selected cuts. "
+                "The chart helps you locate sections. Select removals using "
+                "the checkboxes in Edit & download, not by clicking the chart."
+            )
 
             show_waveform(
                 waveform,
@@ -2394,6 +1584,7 @@ with right:
             )
 
         elif results == []:
+            guide_state = "no_speech"
             st.info(
                 "No speech detected. Try a clearer recording."
             )
@@ -2403,8 +1594,10 @@ with right:
             <div class="empty-state">
                 <div class="empty-icon">🎧</div>
                 <strong>Your results will appear here</strong>
-                Upload audio or record your voice,
-                then click Analyze audio.
+                Step 1: Upload audio or record your voice,<br>
+                then click <strong>Analyze audio</strong>.<br>
+                You will be able to compare possible repeats, choose<br>
+                removals, preview the edit, and download a new audio file.
             </div>
             """)
 
@@ -2415,3 +1608,8 @@ with right:
             Repeated wording may be intentional; you decide what to keep.
         </div>
         """)
+
+# Update the guide using the latest audio, cuts, and preview state.
+render_guidance(
+    workflow_guide, guide_state, selected_count, removed_seconds,
+)
